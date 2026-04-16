@@ -1,0 +1,45 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Two services:
+#   1. ollama  – runs the Llama 3 8B model, exposes port 11434
+#   2. app     – Streamlit UI, talks to ollama by service name
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Ollama (LLM server) ────────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    ports:
+      - "11434:11434"           # expose locally so you can also curl it directly
+    volumes:
+      - ollama_data:/root/.ollama   # persist downloaded model weights
+    # Pull the model on first start, then keep the server running
+    entrypoint: >
+      sh -c "ollama serve &
+             sleep 5 &&
+             ollama pull llama3 &&
+             wait"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ── Streamlit App ──────────────────────────────────────────────────────────
+  app:
+    build: .                        # uses the Dockerfile in the same folder
+    container_name: facet_evaluator
+    ports:
+      - "8501:8501"
+    depends_on:
+      ollama:
+        condition: service_healthy  # wait until Ollama is ready
+    environment:
+      - PYTHONUNBUFFERED=1
+
+# ── Named volume for model weights ────────────────────────────────────────────
+volumes:
+  ollama_data:
